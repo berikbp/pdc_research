@@ -25,7 +25,7 @@ As approved on 14 November 2026:
 
 ![NEO / GPU-only throughput against concurrent clients](results/figures/stage2-crossover.svg)
 
-Smallest number of clients from which NEO wins by more than 5% in every round, and keeps winning at every higher load. Smaller differences are ties: the [pinning check](#a-methodology-error-found-before-measuring) showed NEO's throughput moves by up to ~10% with thread placement, so nothing below 5% is claimed.
+Smallest number of clients from which NEO wins by more than 5% in every round, and keeps winning at every higher load. Smaller differences are ties: the [pinning check](#a-methodology-error-found-before-measuring) showed NEO's CPU path moves by up to 12% with thread placement, so nothing below 5% is claimed.
 
 | Setup | KV budget | English | Russian | Chinese | Kazakh | Kazakh cut to EN length |
 |---|---|---:|---:|---:|---:|---:|
@@ -123,7 +123,7 @@ Where NEO decodes on the CPU, the CPU package draws 50 W more on PC2 and 17 W mo
 
 | | PC1 | PC2 |
 |---|---|---|
-| GPU | RTX 5090, 32 GB | RTX 4080, 16 GB |
+| GPU | RTX 5090, 32 GB (one of two; the measured GPU 0 also drove the desktop, 324 MiB at start) | RTX 4080, 16 GB (one of two; the measured GPU 1 was otherwise idle) |
 | CPU | Intel Core Ultra 9 285K | Intel Core i9-13900K |
 | System | CachyOS live from USB, environment in RAM | same |
 | Models | Llama-2-7B, Llama-3-8B (fp16) | Llama-2-7B (fp16) |
@@ -161,7 +161,16 @@ Requests are the measured minimum (32 per block); waves at higher loads send mor
 
 ### A methodology error found before measuring
 
-The first series pinned the OpenMP threads with `GOMP_CPU_AFFINITY=0-7`. libgomp applies that list to the thread that starts it, and every thread and Ray worker inherited the binding: the whole NEO server ran on core 0. The error was found on 19 November before any data was analysed. Both series were stopped and set aside, NEO was profiled and calibrated again, and the measured series (v3) runs unpinned, as the authors run it. The control cell (64 blocks, Kazakh, 32 clients) moved from 204.8 to 185.1 tokens/s on PC2 and from 128.7 to 130.5 on PC1. That ~10% sensitivity is why gains below 5% are reported as ties.
+The first series set `GOMP_CPU_AFFINITY=0-7`. libgomp binds the initial thread of each process to the first CPU in that list, so every thread outside the OpenMP team (API server, scheduler, Ray, gRPC) inherited CPU 0, while the 8 OpenMP threads were bound to CPUs 0–7. The error was found on 19 November before any data was analysed. Both series were stopped and set aside, NEO was profiled and calibrated again, and the measured series (v3) runs unpinned, as the authors run it.
+
+Control cell (64 blocks, Kazakh, 32 clients), tokens/s, pinned → unpinned:
+
+| Mode | PC1 | PC2 |
+|---|---|---|
+| GPU-only | 221.6 → 218.8 | 100.1 → 100.9 |
+| NEO, launch time 0 (CPU decode share 0.71–0.85) | 168.4 → 154.7 (−8%) | 216.2 → 191.4 (−12%) |
+
+GPU-only does not depend on thread placement; NEO's CPU path moves by up to 12%, and the pinned layout was the faster one, so the measured series is not favourable to NEO. This sensitivity is why gains below 5% are reported as ties. The raw cells are in `pdc-lab-runs` (`probe/diag`, `probe/diag-pinned-v2`).
 
 ## Comparison with stage 1
 
